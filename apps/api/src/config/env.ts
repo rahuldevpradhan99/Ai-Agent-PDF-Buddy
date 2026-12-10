@@ -1,7 +1,25 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import dotenv from 'dotenv';
+
+function detectLowMemoryEnvironment(): boolean {
+  if (process.env.RENDER === 'true') return true;
+  try {
+    const cgroupV2 = '/sys/fs/cgroup/memory.max';
+    if (fs.existsSync(cgroupV2)) {
+      const raw = fs.readFileSync(cgroupV2, 'utf8').trim();
+      const limitBytes = Number(raw);
+      if (Number.isFinite(limitBytes) && limitBytes > 0 && limitBytes <= 900 * 1024 * 1024) {
+        return true;
+      }
+    }
+  } catch {
+    // ignore cgroup probe errors
+  }
+  return os.totalmem() <= 900 * 1024 * 1024;
+}
 
 function findWorkspaceRoot(startDir: string): string {
   let current = path.resolve(startDir);
@@ -111,7 +129,14 @@ export function loadConfig(overrides?: Partial<{ dataDir: string; port: number }
     sessionSecret,
     encryptionKey,
     cookieSecure: process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE === 'true',
-    embeddingMode: process.env.EMBEDDING_MODE === 'local-fast' ? 'local-fast' : 'auto',
+    embeddingMode:
+      process.env.EMBEDDING_MODE === 'local-fast'
+        ? 'local-fast'
+        : process.env.EMBEDDING_MODE === 'auto'
+          ? 'auto'
+          : detectLowMemoryEnvironment()
+            ? 'local-fast'
+            : 'auto',
     puterAuthToken,
     puterModel: process.env.PUTER_MODEL?.trim() || 'gpt-4o-mini',
     geminiApiKey: geminiKey,

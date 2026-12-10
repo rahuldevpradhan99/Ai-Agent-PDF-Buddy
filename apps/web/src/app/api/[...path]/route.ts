@@ -5,6 +5,40 @@ export const dynamic = 'force-dynamic';
 
 const API_INTERNAL_URL = (process.env.API_INTERNAL_URL || 'http://127.0.0.1:4000').replace(/\/+$/, '');
 
+function isConnectionRefusedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as {
+    code?: string;
+    message?: string;
+    cause?: { code?: string; message?: string; errors?: Array<{ code?: string }> };
+  };
+  if (e.code === 'ECONNREFUSED' || e.cause?.code === 'ECONNREFUSED') return true;
+  if (Array.isArray(e.cause?.errors) && e.cause.errors.some((x) => x.code === 'ECONNREFUSED')) {
+    return true;
+  }
+  const msg = `${e.message ?? ''} ${e.cause?.message ?? ''}`;
+  return msg.includes('ECONNREFUSED');
+}
+
+async function fetchUpstreamWithBootRetry(
+  url: URL,
+  init: RequestInit,
+): Promise<Response> {
+  const maxAttempts = 10;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      return await fetch(url, init);
+    } catch (err) {
+      if (attempt < maxAttempts - 1 && isConnectionRefusedError(err)) {
+        await new Promise((r) => setTimeout(r, 350));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('Backend unavailable');
+}
+
 async function proxyRequest(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
@@ -27,7 +61,7 @@ async function proxyRequest(
   const bodyBuffer = hasBody ? await request.arrayBuffer() : undefined;
 
   try {
-    const upstream = await fetch(targetUrl, {
+    const upstream = await fetchUpstreamWithBootRetry(targetUrl, {
       method: request.method,
       headers: forwardHeaders,
       body: bodyBuffer && bodyBuffer.byteLength > 0 ? bodyBuffer : undefined,

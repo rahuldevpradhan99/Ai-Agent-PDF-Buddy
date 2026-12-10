@@ -12,6 +12,8 @@ services:
         value: http://127.0.0.1:4000
       - key: DATA_DIR
         value: /app/data
+      - key: EMBEDDING_MODE
+        value: local-fast
       - key: SESSION_SECRET
         generateValue: true
       - key: ENCRYPTION_SECRET

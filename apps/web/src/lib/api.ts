@@ -22,7 +22,47 @@ export class ApiError extends Error {
   }
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+let guestRecoveryPromise: Promise<void> | null = null;
+
+function isNamedSessionStored(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem('docvault_named_user') === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setNamedSessionMarker(isNamed: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (isNamed) {
+      window.sessionStorage.setItem('docvault_named_user', '1');
+    } else {
+      window.sessionStorage.removeItem('docvault_named_user');
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function ensureGuestRecovery(): Promise<void> {
+  if (!guestRecoveryPromise) {
+    guestRecoveryPromise = fetch('/api/auth/guest', {
+      method: 'POST',
+      credentials: 'include',
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error('Guest recovery failed');
+      })
+      .finally(() => {
+        guestRecoveryPromise = null;
+      });
+  }
+  return guestRecoveryPromise;
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit, allowRetry = true): Promise<T> {
   const res = await fetch(path, {
     ...init,
     credentials: 'include',
@@ -31,6 +71,21 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
+
+  if (
+    res.status === 401 &&
+    allowRetry &&
+    !path.startsWith('/api/auth/') &&
+    !isNamedSessionStored() &&
+    !(init?.body instanceof ReadableStream)
+  ) {
+    try {
+      await ensureGuestRecovery();
+      return apiFetch<T>(path, init, false);
+    } catch {
+      // fall through to standard 401 error
+    }
+  }
 
   const text = await res.text();
   let data: Record<string, unknown> = {};

@@ -17,7 +17,7 @@ import { ChatWorkspace } from '@/components/ChatWorkspace';
 import { DocumentSidebar } from '@/components/DocumentSidebar';
 import { InspectorMode, InspectorPanel } from '@/components/InspectorPanel';
 import { SettingsModal } from '@/components/SettingsModal';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, setNamedSessionMarker } from '@/lib/api';
 import { runPuterChat } from '@/lib/puterClient';
 
 interface PendingVersionPrompt {
@@ -62,8 +62,10 @@ export default function HomePage() {
   }, []);
 
   const startFreshGuestWorkspace = useCallback(async () => {
+    setNamedSessionMarker(false);
     const guestRes = await api.auth.guest();
     setUser(guestRes.user);
+    setNamedSessionMarker(!guestRes.user.isGuest);
     setDocuments([]);
     setConversations([]);
     setActiveConversation(null);
@@ -80,8 +82,10 @@ export default function HomePage() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await api.auth.me().catch(async () => api.auth.guest());
+        // POST /api/auth/guest is idempotent: returns existing valid session or creates a fresh guest session with zero 401 errors
+        const res = await api.auth.guest();
         setUser(res.user);
+        setNamedSessionMarker(!res.user.isGuest);
         const { convs } = await refreshWorkspace();
         if (convs.length > 0) {
           const detail = await api.conversations.get(convs[0].id);
@@ -115,6 +119,7 @@ export default function HomePage() {
 
   async function handleAuthenticated(newUser: UserPublic, upgradedFromGuest = false) {
     setUser(newUser);
+    setNamedSessionMarker(!newUser.isGuest);
     if (!upgradedFromGuest) {
       setActiveConversation(null);
       setScopedDocumentIds([]);
