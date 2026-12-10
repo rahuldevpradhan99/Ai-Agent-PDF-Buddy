@@ -13,13 +13,15 @@
   "scripts": {
     "dev": "concurrently -n api,web -c cyan,magenta \"npm run dev --workspace=@docbuddy/api\" \"npm run dev --workspace=@docbuddy/web\"",
     "build": "npm run build --workspace=@docbuddy/shared && npm run build --workspace=@docbuddy/api && npm run build --workspace=@docbuddy/web",
-    "start": "concurrently -n api,web -c cyan,magenta \"npm run start --workspace=@docbuddy/api\" \"npm run start --workspace=@docbuddy/web\"",
+    "start": "concurrently -k -n api,web -c cyan,magenta \"npm run start --workspace=@docbuddy/api\" \"npm run start --workspace=@docbuddy/web\"",
     "typecheck": "npm run typecheck --workspace=@docbuddy/shared && npm run typecheck --workspace=@docbuddy/api && npm run typecheck --workspace=@docbuddy/web",
     "test": "npm test --workspace=@docbuddy/api"
   },
+  "dependencies": {
+    "concurrently": "^9.1.2"
+  },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "concurrently": "^9.1.2",
     "typescript": "^5.8.2"
   }
 }
