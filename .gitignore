@@ -1,8 +1,10 @@
 node_modules/
 .next/
-dist/
-data/
-storage/
+/dist/
+/apps/*/dist/
+/packages/*/dist/
+/data/
+/storage/
 .env
 .env.local
 *.db
