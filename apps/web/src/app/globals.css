@@ -1,0 +1,70 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    @apply bg-stone-50 text-slate-900 antialiased;
+  }
+}
+
+.prose-docvault {
+  @apply text-sm leading-relaxed text-slate-800;
+}
+
+.prose-docvault p {
+  @apply mb-2.5 last:mb-0;
+}
+
+.prose-docvault ul,
+.prose-docvault ol {
+  @apply my-2 ml-5 space-y-1;
+}
+
+.prose-docvault ul {
+  @apply list-disc;
+}
+
+.prose-docvault ol {
+  @apply list-decimal;
+}
+
+.prose-docvault h1,
+.prose-docvault h2,
+.prose-docvault h3 {
+  @apply mt-3 mb-1.5 font-semibold text-slate-900;
+}
+
+.prose-docvault blockquote {
+  @apply my-2.5 rounded-r-md border-l-4 border-amber-400 bg-amber-50/70 px-3 py-2 text-xs text-amber-950;
+}
+
+.prose-docvault table {
+  @apply my-3 w-full border-collapse overflow-hidden rounded-lg border border-slate-200 text-xs;
+}
+
+.prose-docvault thead {
+  @apply bg-slate-100 text-left font-semibold text-slate-700;
+}
+
+.prose-docvault th,
+.prose-docvault td {
+  @apply border border-slate-200 px-2.5 py-1.5 align-top;
+}
+
+.prose-docvault tbody tr:nth-child(even) {
+  @apply bg-slate-50/60;
+}
+
+.prose-docvault code {
+  @apply rounded bg-slate-100 px-1 py-0.5 font-mono text-xs text-slate-800;
+}
+
+.prose-docvault pre {
+  @apply my-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100;
+}
+
+.prose-docvault pre code {
+  @apply bg-transparent p-0 text-slate-100;
+}

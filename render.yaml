@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: docvault-rag
+    runtime: docker
+    plan: free
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_PORT
+        value: "4000"
+      - key: API_INTERNAL_URL
+        value: http://127.0.0.1:4000
+      - key: DATA_DIR
+        value: /app/data
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ENCRYPTION_SECRET
+        generateValue: true

@@ -1,0 +1,25 @@
+{
+  "name": "docbuddy-rag",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private, version-aware, citation-grounded document RAG workspace built with TypeScript, Next.js, Tailwind CSS, and Express.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm run dev --workspace=@docbuddy/api\" \"npm run dev --workspace=@docbuddy/web\"",
+    "build": "npm run build --workspace=@docbuddy/shared && npm run build --workspace=@docbuddy/api && npm run build --workspace=@docbuddy/web",
+    "start": "concurrently -n api,web -c cyan,magenta \"npm run start --workspace=@docbuddy/api\" \"npm run start --workspace=@docbuddy/web\"",
+    "typecheck": "npm run typecheck --workspace=@docbuddy/shared && npm run typecheck --workspace=@docbuddy/api && npm run typecheck --workspace=@docbuddy/web",
+    "test": "npm test --workspace=@docbuddy/api"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  }
+}
