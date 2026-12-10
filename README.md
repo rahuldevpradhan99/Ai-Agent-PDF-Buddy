@@ -46,6 +46,29 @@ Built from scratch with **Next.js + Tailwind CSS**, **Express**, **Node.js built
 
 ---
 
+## Key Decisions & Trade-offs
+
+| Decision | Alternative Considered | Trade-off Chosen |
+| --- | --- | --- |
+| **Built-in `node:sqlite` + FTS5 + Float32 BLOBs** | PostgreSQL + `pgvector` or Qdrant | Zero external DB setup and true single-transaction ACID deletes/version switches, at the cost of single-node scaling and in-process per-user vector scan. |
+| **Hybrid RRF (Local ONNX `MiniLM` + FTS5 BM25)** | Vector-only retrieval or OpenAI embeddings | Captures exact codes, dollar values, and table SKUs via BM25 while working offline via deterministic 384-d n-gram fallback; requires `>= 22.13` Node. |
+| **Coordinate + PDF vector-line table parser (`pdfjs-dist`)** | Simple `pdf-parse` text dump or Python `pypdf` | Reconstructs multi-column tables and empty cells in pure TypeScript without Python/Poppler binaries, though merged cells and rotated tables remain heuristic. |
+| **Pre-generation abstention gate + `[n]` verification** | Passing all top-K chunks blindly to LLM | Prevents hallucination on out-of-scope questions, with a small risk of conservative abstention when queries use unfamiliar phrasing. |
+| **Keyless Puter.js two-phase (`/prepare` → `/finalize`) + BYOK/Ollama** | Requiring user to supply API keys before trying the app | Zero-config out-of-the-box chat via browser Puter.js while keeping citation binding & tenant access strictly server-verified; falls back to Extractive Grounded Mode offline. |
+
+---
+
+## Biggest Risks in This Product
+
+1. **Heuristic PDF table limits on irregular layouts**: PDFs with complex merged cells, nested sub-headers, rotated tables, or image-only scans can still misalign or skip text (scanned pages are flagged explicitly rather than silently guessed).
+2. **In-memory vector scan scalability**: Per-query cosine similarity reads active user chunks from SQLite into `Float32Array`s. This stays fast for thousands of chunks per user, but single accounts with tens of thousands of dense pages will need an ANN index (e.g., `sqlite-vec` or Qdrant).
+3. **Abstention threshold calibration**: Too strict a threshold risks false "not found" refusals on heavily paraphrased questions (especially under the offline n-gram fallback); too loose a threshold increases weak-evidence answers.
+4. **External LLM privacy & browser dependency**: While storage and indexing are tenant-isolated, sending top-K excerpts to any cloud LLM (Puter.js, Gemini, OpenAI, Anthropic) leaves the server boundary—strictly air-gapped workloads should use local **Ollama**. Keyless Puter.js also depends on browser sessions/network availability (falling back to Extractive Mode if unavailable).
+5. **Single-instance assumptions & ephemeral PaaS storage**: Deploying on a free PaaS tier without a persistent volume mounted at `/app/data` resets SQLite and uploaded files on redeploy. Two-phase `/prepare` → `/finalize` contexts live in server memory, assuming single-instance deployment or sticky sessions.
+6. **Top-K cap on corpus-wide aggregation**: Selecting the top 8 chunks works well for targeted questions and single-table lookups, but exhaustive cross-document queries ("compare clauses across 40 contracts") can miss documents beyond the top-K window.
+
+---
+
 ## Architecture
 
 ```
@@ -67,6 +90,19 @@ packages/shared (Shared TypeScript API & domain contracts)
 ### Prerequisites
 - **Node.js `>= 22.13.0`** (uses built-in `node:sqlite` with FTS5; tested on Node `v24.3.0`)
 - **npm `>= 10`**
+
+### One Command to Start Everything
+From the repository root (requires **Node.js `>= 22.13.0`** and **npm `>= 10`**):
+```bash
+npm install && npm run dev
+```
+Or with Docker:
+```bash
+docker build -t docvault . && docker run -p 3000:3000 -v docvault_data:/app/data docvault
+```
+
+- Web UI: [http://localhost:3000](http://localhost:3000)
+- Express API: [http://127.0.0.1:4000](http://127.0.0.1:4000)
 
 ### 1. Install Dependencies
 ```bash
