@@ -43,12 +43,31 @@ export function computeSessionExpiryIso(): string {
   return new Date(Date.now() + SESSION_TTL_MS).toISOString();
 }
 
+export function extractRawSessionToken(req: Request): string | null {
+  const rawCookie = req.cookies?.[SESSION_COOKIE_NAME];
+  const authHeader = req.headers.authorization;
+  const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+  if (typeof rawCookie === 'string' && rawCookie) return rawCookie;
+  if (bearer) return bearer;
+  return null;
+}
+
+export function resolveOptionalAuth(
+  req: Request,
+  repo: Repository,
+  config: AppConfig,
+): { user: UserPublic; tokenHash: string } | null {
+  const rawToken = extractRawSessionToken(req);
+  if (!rawToken) return null;
+  const tokenHash = hashSessionToken(rawToken, config.sessionSecret);
+  const user = repo.findUserBySessionTokenHash(tokenHash);
+  if (!user) return null;
+  return { user, tokenHash };
+}
+
 export function createRequireAuth(repo: Repository, config: AppConfig) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
-    const rawCookie = req.cookies?.[SESSION_COOKIE_NAME];
-    const authHeader = req.headers.authorization;
-    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const rawToken = typeof rawCookie === 'string' && rawCookie ? rawCookie : bearer;
+    const rawToken = extractRawSessionToken(req);
 
     if (!rawToken) {
       res.status(401).json({ error: 'Authentication required' });

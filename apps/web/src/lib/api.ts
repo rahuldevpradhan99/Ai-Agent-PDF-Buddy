@@ -53,8 +53,9 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   auth: {
     me: () => apiFetch<{ user: UserPublic }>('/api/auth/me'),
+    guest: () => apiFetch<{ user: UserPublic }>('/api/auth/guest', { method: 'POST' }),
     signup: (body: { email: string; name: string; password: string }) =>
-      apiFetch<{ user: UserPublic }>('/api/auth/signup', {
+      apiFetch<{ user: UserPublic; upgradedFromGuest?: boolean }>('/api/auth/signup', {
         method: 'POST',
         body: JSON.stringify(body),
       }),
@@ -64,7 +65,7 @@ export const api = {
         body: JSON.stringify(body),
       }),
     logout: () => apiFetch<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
-    deleteAccount: (password: string) =>
+    deleteAccount: (password?: string) =>
       apiFetch<{ ok: true }>('/api/auth/account', {
         method: 'DELETE',
         body: JSON.stringify({ password }),

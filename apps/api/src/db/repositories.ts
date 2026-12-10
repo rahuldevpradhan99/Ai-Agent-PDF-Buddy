@@ -151,19 +151,43 @@ export class Repository {
 
   // ---------------- Users & Sessions ----------------
 
-  public createUser(params: { email: string; name: string; passwordHash: string }): UserPublic {
+  public createUser(params: {
+    email: string;
+    name: string;
+    passwordHash: string;
+    isGuest?: boolean;
+  }): UserPublic {
     const id = crypto.randomUUID();
     const createdAt = nowIso();
     const normalizedEmail = params.email.trim().toLowerCase();
+    const isGuest = Boolean(params.isGuest);
     this.db
-      .prepare('INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(id, normalizedEmail, params.name.trim(), params.passwordHash, createdAt);
-    return { id, email: normalizedEmail, name: params.name.trim(), createdAt };
+      .prepare('INSERT INTO users (id, email, name, password_hash, is_guest, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, normalizedEmail, params.name.trim(), params.passwordHash, isGuest ? 1 : 0, createdAt);
+    return { id, email: normalizedEmail, name: params.name.trim(), isGuest, createdAt };
+  }
+
+  public upgradeGuestUser(params: {
+    userId: string;
+    email: string;
+    name: string;
+    passwordHash: string;
+  }): UserPublic | null {
+    const normalizedEmail = params.email.trim().toLowerCase();
+    const res = this.db
+      .prepare(
+        `UPDATE users
+         SET email = ?, name = ?, password_hash = ?, is_guest = 0
+         WHERE id = ? AND is_guest = 1`,
+      )
+      .run(normalizedEmail, params.name.trim(), params.passwordHash, params.userId);
+    if (Number(res.changes) === 0) return null;
+    return this.findUserById(params.userId);
   }
 
   public findUserByEmail(email: string): StoredUser | null {
     const row = this.db
-      .prepare('SELECT id, email, name, password_hash, created_at FROM users WHERE email = ?')
+      .prepare('SELECT id, email, name, password_hash, is_guest, created_at FROM users WHERE email = ?')
       .get(email.trim().toLowerCase());
     if (!row) return null;
     return {
@@ -171,19 +195,21 @@ export class Repository {
       email: String(row.email),
       name: String(row.name),
       passwordHash: String(row.password_hash),
+      isGuest: Number(row.is_guest) === 1,
       createdAt: String(row.created_at),
     };
   }
 
   public findUserById(userId: string): UserPublic | null {
     const row = this.db
-      .prepare('SELECT id, email, name, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, email, name, is_guest, created_at FROM users WHERE id = ?')
       .get(userId);
     if (!row) return null;
     return {
       id: String(row.id),
       email: String(row.email),
       name: String(row.name),
+      isGuest: Number(row.is_guest) === 1,
       createdAt: String(row.created_at),
     };
   }
@@ -197,7 +223,7 @@ export class Repository {
   public findUserBySessionTokenHash(tokenHash: string): UserPublic | null {
     const row = this.db
       .prepare(
-        `SELECT u.id, u.email, u.name, u.created_at, s.expires_at
+        `SELECT u.id, u.email, u.name, u.is_guest, u.created_at, s.expires_at
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ?`,
@@ -212,6 +238,7 @@ export class Repository {
       id: String(row.id),
       email: String(row.email),
       name: String(row.name),
+      isGuest: Number(row.is_guest) === 1,
       createdAt: String(row.created_at),
     };
   }

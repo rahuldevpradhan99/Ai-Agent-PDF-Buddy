@@ -8,6 +8,7 @@ import { testPuterConnection } from '@/lib/puterClient';
 
 interface SettingsModalProps {
   open: boolean;
+  isGuest: boolean;
   onClose: () => void;
   providerStatus: ProviderStatus | null;
   onProviderUpdated: (status: ProviderStatus) => void;
@@ -32,6 +33,7 @@ const PUTER_MODEL_PRESETS = [
 
 export function SettingsModal({
   open,
+  isGuest,
   onClose,
   providerStatus,
   onProviderUpdated,
@@ -130,11 +132,12 @@ export function SettingsModal({
 
   async function handleDeleteAccount(e: React.FormEvent) {
     e.preventDefault();
-    if (!deletePassword) return;
+    if (!isGuest && !deletePassword) return;
     setDeletingAccount(true);
     setFeedback(null);
     try {
-      await api.auth.deleteAccount(deletePassword);
+      await api.auth.deleteAccount(isGuest ? undefined : deletePassword);
+      setDeletePassword('');
       onAccountDeleted();
     } catch (err) {
       setFeedback({ kind: 'err', text: err instanceof ApiError ? err.message : 'Account deletion failed' });
@@ -318,26 +321,28 @@ export function SettingsModal({
         <div className="mt-7 border-t border-slate-200 pt-5">
           <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-rose-700">
             <Trash2 className="h-3.5 w-3.5" />
-            Delete Account & All Documents Permanently
+            {isGuest ? 'Reset & Delete Guest Workspace' : 'Delete Account & All Documents Permanently'}
           </h3>
           <p className="mb-3 text-xs text-slate-600">
-            Immediately removes your account, sessions, uploaded files on disk, embeddings, full-text index, and conversations.
+            Immediately removes your session, uploaded files on disk, embeddings, full-text index, and conversations.
           </p>
           <form onSubmit={handleDeleteAccount} className="flex gap-2">
-            <input
-              type="password"
-              required
-              value={deletePassword}
-              onChange={(e) => setDeletePassword(e.target.value)}
-              placeholder="Confirm password to delete account"
-              className="flex-1 rounded-lg border border-rose-200 px-3 py-1.5 text-xs outline-none focus:border-rose-500"
-            />
+            {!isGuest && (
+              <input
+                type="password"
+                required
+                value={deletePassword}
+                onChange={(e) => setDeletePassword(e.target.value)}
+                placeholder="Confirm password to delete account"
+                className="flex-1 rounded-lg border border-rose-200 px-3 py-1.5 text-xs outline-none focus:border-rose-500"
+              />
+            )}
             <button
               type="submit"
               disabled={deletingAccount}
               className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
             >
-              {deletingAccount ? 'Deleting...' : 'Delete account'}
+              {deletingAccount ? 'Deleting...' : isGuest ? 'Wipe guest workspace' : 'Delete account'}
             </button>
           </form>
         </div>

@@ -11,6 +11,7 @@ import type {
   UploadVersionMatchSuggestion,
   UserPublic,
 } from '@docbuddy/shared';
+import { AuthModal } from '@/components/AuthModal';
 import { AuthView } from '@/components/AuthView';
 import { ChatWorkspace } from '@/components/ChatWorkspace';
 import { DocumentSidebar } from '@/components/DocumentSidebar';
@@ -38,6 +39,7 @@ export default function HomePage() {
   const [inspector, setInspector] = useState<InspectorMode>(null);
   const [activeCitationKey, setActiveCitationKey] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const [uploading, setUploading] = useState(false);
@@ -59,10 +61,26 @@ export default function HomePage() {
     return { docs: docsRes.documents, convs: convsRes.conversations };
   }, []);
 
+  const startFreshGuestWorkspace = useCallback(async () => {
+    const guestRes = await api.auth.guest();
+    setUser(guestRes.user);
+    setDocuments([]);
+    setConversations([]);
+    setActiveConversation(null);
+    setScopedDocumentIds([]);
+    setInspector(null);
+    const { convs } = await refreshWorkspace();
+    if (convs.length > 0) {
+      const detail = await api.conversations.get(convs[0].id);
+      setActiveConversation(detail.conversation);
+      setScopedDocumentIds(detail.conversation.scopedDocumentIds ?? []);
+    }
+  }, [refreshWorkspace]);
+
   useEffect(() => {
-    api.auth
-      .me()
-      .then(async (res) => {
+    (async () => {
+      try {
+        const res = await api.auth.me().catch(async () => api.auth.guest());
         setUser(res.user);
         const { convs } = await refreshWorkspace();
         if (convs.length > 0) {
@@ -70,13 +88,12 @@ export default function HomePage() {
           setActiveConversation(detail.conversation);
           setScopedDocumentIds(detail.conversation.scopedDocumentIds ?? []);
         }
-      })
-      .catch(() => {
+      } catch {
         setUser(null);
-      })
-      .finally(() => {
+      } finally {
         setAuthLoading(false);
-      });
+      }
+    })();
   }, [refreshWorkspace]);
 
   // Poll gently while any document is indexing
@@ -96,25 +113,24 @@ export default function HomePage() {
     return () => clearInterval(timer);
   }, [user, documents]);
 
-  async function handleAuthenticated(newUser: UserPublic) {
+  async function handleAuthenticated(newUser: UserPublic, upgradedFromGuest = false) {
     setUser(newUser);
-    setActiveConversation(null);
-    setScopedDocumentIds([]);
-    setInspector(null);
+    if (!upgradedFromGuest) {
+      setActiveConversation(null);
+      setScopedDocumentIds([]);
+      setInspector(null);
+    }
     const { convs } = await refreshWorkspace();
-    if (convs.length > 0) {
+    if (!upgradedFromGuest && convs.length > 0) {
       const detail = await api.conversations.get(convs[0].id);
       setActiveConversation(detail.conversation);
+      setScopedDocumentIds(detail.conversation.scopedDocumentIds ?? []);
     }
   }
 
   async function handleLogout() {
     await api.auth.logout().catch(() => undefined);
-    setUser(null);
-    setDocuments([]);
-    setConversations([]);
-    setActiveConversation(null);
-    setInspector(null);
+    await startFreshGuestWorkspace().catch(() => setUser(null));
   }
 
   async function uploadSingleFile(file: File, replaceDocumentId?: string) {
@@ -347,6 +363,7 @@ export default function HomePage() {
           onSelectConversation={handleSelectConversation}
           onDeleteConversation={handleDeleteConversation}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenAuth={() => setAuthModalOpen(true)}
           onLogout={handleLogout}
         />
       </div>
@@ -380,6 +397,10 @@ export default function HomePage() {
               onSelectConversation={handleSelectConversation}
               onDeleteConversation={handleDeleteConversation}
               onOpenSettings={() => setSettingsOpen(true)}
+              onOpenAuth={() => {
+                setMobileSidebarOpen(false);
+                setAuthModalOpen(true);
+              }}
               onLogout={handleLogout}
             />
           </div>
@@ -450,17 +471,22 @@ export default function HomePage() {
       {/* Settings Modal */}
       <SettingsModal
         open={settingsOpen}
+        isGuest={user.isGuest}
         onClose={() => setSettingsOpen(false)}
         providerStatus={providerStatus}
         onProviderUpdated={(status) => setProviderStatus(status)}
         onAccountDeleted={() => {
           setSettingsOpen(false);
-          setUser(null);
-          setDocuments([]);
-          setConversations([]);
-          setActiveConversation(null);
-          setInspector(null);
+          startFreshGuestWorkspace().catch(() => setUser(null));
         }}
+      />
+
+      {/* Optional Sign Up / Sign In Modal */}
+      <AuthModal
+        open={authModalOpen}
+        isGuest={user.isGuest}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={handleAuthenticated}
       />
 
       {/* Smart Version Match Modal */}

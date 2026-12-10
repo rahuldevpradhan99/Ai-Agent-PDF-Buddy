@@ -472,6 +472,49 @@ test('end-to-end privacy isolation, versioning, table QA, abstention, and forens
     assert.equal(fs.existsSync(path.join(instance.config.storageDir, aliceId)), false);
     const meAfter = await alice.request('/api/auth/me');
     assert.equal(meAfter.status, 401);
+
+    // 9. Instant isolated guest workspaces (no login wall) + in-place guest upgrade on signup
+    const guest1 = new CookieClient(baseUrl);
+    const guest2 = new CookieClient(baseUrl);
+    const g1Res = await guest1.request<{ user: { id: string; isGuest: boolean } }>('/api/auth/guest', {
+      method: 'POST',
+    });
+    assert.equal(g1Res.status, 201);
+    assert.equal(g1Res.data.user.isGuest, true);
+
+    const g2Res = await guest2.request<{ user: { id: string; isGuest: boolean } }>('/api/auth/guest', {
+      method: 'POST',
+    });
+    assert.equal(g2Res.status, 201);
+    assert.notEqual(g1Res.data.user.id, g2Res.data.user.id);
+
+    const g1Pdf = await createPdf(['Guest Secret Contract', 'Guest termination penalty is $9,000.']);
+    const g1Up = await guest1.uploadFile('/api/documents', 'Guest_Contract.pdf', g1Pdf);
+    assert.equal(g1Up.status, 201);
+    const g1DocId = (g1Up.data.document as { id: string }).id;
+
+    // Guest 2 cannot see Guest 1's document
+    const g2List = await guest2.request<{ documents: unknown[] }>('/api/documents');
+    assert.equal(g2List.data.documents.length, 0);
+    const g2Get = await guest2.request(`/api/documents/${g1DocId}`);
+    assert.equal(g2Get.status, 404);
+
+    // Guest 1 upgrades to a named account and preserves uploaded document
+    const upgradeRes = await guest1.request<{
+      user: { id: string; isGuest: boolean; email: string };
+      upgradedFromGuest?: boolean;
+    }>('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'upgraded@example.com', name: 'Upgraded User', password: 'password789' }),
+    });
+    assert.equal(upgradeRes.status, 201);
+    assert.equal(upgradeRes.data.upgradedFromGuest, true);
+    assert.equal(upgradeRes.data.user.isGuest, false);
+    assert.equal(upgradeRes.data.user.id, g1Res.data.user.id);
+
+    const g1DocsAfter = await guest1.request<{ documents: Array<{ id: string }> }>('/api/documents');
+    assert.equal(g1DocsAfter.data.documents.length, 1);
+    assert.equal(g1DocsAfter.data.documents[0].id, g1DocId);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     await mockLlm.close();

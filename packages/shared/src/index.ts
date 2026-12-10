@@ -8,6 +8,7 @@ export interface UserPublic {
   id: string;
   email: string;
   name: string;
+  isGuest: boolean;
   createdAt: string;
 }
 

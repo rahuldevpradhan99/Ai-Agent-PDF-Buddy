@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { AppConfig } from '../config/env.js';
@@ -9,6 +10,7 @@ import {
   computeSessionExpiryIso,
   createRequireAuth,
   isRequestHttps,
+  resolveOptionalAuth,
   setSessionCookie,
 } from '../auth/middleware.js';
 import { FileStore } from '../storage/fileStore.js';
@@ -26,7 +28,7 @@ const loginSchema = z.object({
 });
 
 const deleteAccountSchema = z.object({
-  password: z.string().min(1),
+  password: z.string().optional(),
 });
 
 export function createAuthRouter(params: {
@@ -39,6 +41,31 @@ export function createAuthRouter(params: {
   const router = Router();
   const requireAuth = createRequireAuth(repo, config);
 
+  router.post('/guest', async (req, res) => {
+    const existingSession = resolveOptionalAuth(req, repo, config);
+    if (existingSession) {
+      res.json({ user: existingSession.user });
+      return;
+    }
+
+    const randomPassword = crypto.randomBytes(32).toString('hex');
+    const passwordHash = await hashPassword(randomPassword);
+    const guestId = crypto.randomUUID().slice(0, 8);
+    const user = repo.createUser({
+      email: `guest-${crypto.randomUUID()}@guest.local`,
+      name: `Guest (${guestId})`,
+      passwordHash,
+      isGuest: true,
+    });
+
+    const rawToken = generateSessionToken();
+    const tokenHash = hashSessionToken(rawToken, config.sessionSecret);
+    repo.createSession(tokenHash, user.id, computeSessionExpiryIso());
+    setSessionCookie(res, rawToken, config, isRequestHttps(req));
+
+    res.status(201).json({ user });
+  });
+
   router.post('/signup', async (req, res) => {
     const parsed = signupSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -46,17 +73,34 @@ export function createAuthRouter(params: {
       return;
     }
 
-    const existing = repo.findUserByEmail(parsed.data.email);
-    if (existing) {
+    const existingEmail = repo.findUserByEmail(parsed.data.email);
+    if (existingEmail) {
       res.status(409).json({ error: 'An account with that email already exists' });
       return;
     }
 
     const passwordHash = await hashPassword(parsed.data.password);
+    const currentSession = resolveOptionalAuth(req, repo, config);
+
+    // If caller currently holds an isolated guest session, upgrade it in place so uploaded docs & chats stay intact
+    if (currentSession?.user.isGuest) {
+      const upgraded = repo.upgradeGuestUser({
+        userId: currentSession.user.id,
+        email: parsed.data.email,
+        name: parsed.data.name,
+        passwordHash,
+      });
+      if (upgraded) {
+        res.status(201).json({ user: upgraded, upgradedFromGuest: true });
+        return;
+      }
+    }
+
     const user = repo.createUser({
       email: parsed.data.email,
       name: parsed.data.name,
       passwordHash,
+      isGuest: false,
     });
 
     const rawToken = generateSessionToken();
@@ -75,7 +119,7 @@ export function createAuthRouter(params: {
     }
 
     const userRecord = repo.findUserByEmail(parsed.data.email);
-    if (!userRecord) {
+    if (!userRecord || userRecord.isGuest) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
@@ -96,6 +140,7 @@ export function createAuthRouter(params: {
         id: userRecord.id,
         email: userRecord.email,
         name: userRecord.name,
+        isGuest: userRecord.isGuest,
         createdAt: userRecord.createdAt,
       },
     });
@@ -114,17 +159,24 @@ export function createAuthRouter(params: {
   });
 
   router.delete('/account', requireAuth, async (req: AuthenticatedRequest, res) => {
-    const parsed = deleteAccountSchema.safeParse(req.body);
+    const parsed = deleteAccountSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      res.status(400).json({ error: 'Password confirmation is required to delete your account' });
+      res.status(400).json({ error: 'Invalid delete request' });
       return;
     }
 
     const userId = req.user!.id;
     const stored = repo.findUserByEmail(req.user!.email);
-    if (!stored || !(await verifyPassword(parsed.data.password, stored.passwordHash))) {
-      res.status(403).json({ error: 'Incorrect password' });
+    if (!stored) {
+      res.status(404).json({ error: 'Account not found' });
       return;
+    }
+
+    if (!stored.isGuest) {
+      if (!parsed.data.password || !(await verifyPassword(parsed.data.password, stored.passwordHash))) {
+        res.status(403).json({ error: 'Incorrect password' });
+        return;
+      }
     }
 
     const docs = repo.listDocuments(userId);
