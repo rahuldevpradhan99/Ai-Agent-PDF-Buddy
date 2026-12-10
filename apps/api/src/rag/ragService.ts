@@ -159,17 +159,32 @@ function buildGroundedMessages(params: {
     documentId: string;
     title: string;
     versionNumber: number;
-    dossier: { docType?: string; summary?: string; stats?: { pageCount?: number }; tables?: Array<{ caption: string; pageStart: number }> } | null;
+    dossier: {
+      docType?: string;
+      summary?: string;
+      outline?: Array<{ title: string; page: number }>;
+      stats?: { pageCount?: number };
+      tables?: Array<{ caption: string; pageStart: number; headers?: string[] }>;
+    } | null;
   }>;
   candidates: RetrievedChunk[];
+  isOverviewQuery: boolean;
 }): ChatTurnMessage[] {
-  const { question, priorMessages, activeDocs, candidates } = params;
+  const { question, priorMessages, activeDocs, candidates, isOverviewQuery } = params;
 
   const overviewBlock = activeDocs
     .slice(0, 12)
     .map((d) => {
-      const tables = d.dossier?.tables?.slice(0, 5).map((t) => `${t.caption} (p.${t.pageStart})`).join('; ');
-      return `- ${d.title} (v${d.versionNumber}, ${d.dossier?.docType || 'Document'}, ${d.dossier?.stats?.pageCount ?? '?'} pages): ${d.dossier?.summary || ''}${tables ? ` Tables: ${tables}.` : ''}`;
+      const outline = d.dossier?.outline?.slice(0, 8).map((o) => `${o.title} (p.${o.page})`).join(', ');
+      const tables = d.dossier?.tables
+        ?.slice(0, 6)
+        .map((t) => `${t.caption} (p.${t.pageStart}${t.headers?.length ? `: ${t.headers.slice(0, 4).join(', ')}` : ''})`)
+        .join('; ');
+      return (
+        `- ${d.title} (v${d.versionNumber}, ${d.dossier?.docType || 'Document'}, ${d.dossier?.stats?.pageCount ?? '?'} pages): ${d.dossier?.summary || ''}` +
+        `${outline ? ` Sections: ${outline}.` : ''}` +
+        `${tables ? ` Tables: ${tables}.` : ''}`
+      );
     })
     .join('\n');
 
@@ -183,19 +198,19 @@ function buildGroundedMessages(params: {
     .join('\n\n');
 
   const systemPrompt = [
-    'You are DocVault, a strict evidence-grounded document analyst.',
-    'Your top priority is accuracy: a wrong or fabricated answer is worse than no answer.',
+    'You are DocVault, a helpful, conversational, strictly evidence-grounded document assistant.',
+    'Users ask natural, plain-language questions—from broad exploratory questions ("what is this PDF about?", "what things are mentioned here?") to paraphrased or specific questions.',
+    'Your top priority is accuracy: never fabricate facts, numbers, or claims outside the uploaded documents.',
     '',
-    'STRICT RULES:',
-    '1. Answer ONLY using facts explicitly present in the Retrieved Sources [1]..[N] (and Document Overviews only for inventory/high-level summary questions).',
-    '2. NEVER use outside general knowledge, assumptions, or unstated numbers/dates/clauses.',
-    '3. Cite every factual claim inline immediately after the sentence or clause using bracketed numbers like [1] or [1][2]. Do NOT invent citation numbers outside [1]..[' +
-      candidates.length +
-      '].',
-    '4. If the sources do NOT contain enough information to answer the question, reply starting EXACTLY with "NOT_FOUND: " followed by a brief factual explanation of what was searched and what is missing.',
-    '5. If the sources only partially answer the question, clearly answer ONLY the supported parts with citations and explicitly note what cannot be confirmed from the documents.',
-    '6. If two active documents contradict each other, surface the discrepancy explicitly and cite both sources.',
+    'RULES:',
+    '1. Answer ONLY using facts from the Document Overviews and Retrieved Sources [1]..[' + candidates.length + '] below. Never bring in outside facts or guesses.',
+    '2. Handle natural & paraphrased phrasing thoughtfully: connect synonyms and conversational questions to what the document actually says (e.g., if the user asks "what is mentioned here?" or "can I cancel early?", explain clearly using the document overview, sections, tables, and relevant clauses).',
+    '3. Cite supporting excerpts inline like [1] or [1][2] using ONLY valid indices [1]..[' + candidates.length + '].',
+    '4. When the user asks a broad/overview question (what the document is about, main topics, what is mentioned), give a clear, well-structured summary covering the purpose, key topics/sections, and notable tables/figures with [1]..[N] citations.',
+    '5. ONLY reply with "NOT_FOUND: ..." if the documents genuinely do not contain information answering the question (or if the user asks about something completely unrelated to the uploaded files). Briefly explain what is missing.',
+    '6. If two active documents contradict each other, point out the discrepancy explicitly and cite both.',
     '7. Preserve exact numbers, currency values, units, dates, and table column relationships.',
+    ...(isOverviewQuery ? ['', 'Note: The user is asking a broad/exploratory question about what is in their document(s). Synthesize a clear overview from the Document Overviews and Retrieved Sources.'] : []),
   ].join('\n');
 
   const recentTurns: ChatTurnMessage[] = priorMessages.slice(-4).map((m) => ({
@@ -307,8 +322,9 @@ export class RagService {
     question: string;
     scopedDocumentIds?: string[] | null;
     llm: ResolvedLLM;
+    hasGenerativeLlm: boolean;
   }) {
-    const { userId, conversationId, question, scopedDocumentIds, llm } = params;
+    const { userId, conversationId, question, scopedDocumentIds, llm, hasGenerativeLlm } = params;
 
     const conversation = this.repo.getConversationDetail(userId, conversationId);
     if (!conversation) {
@@ -370,7 +386,10 @@ export class RagService {
       topK: 8,
     });
 
-    if (!retrieval.hasSufficientEvidence) {
+    // Only abstain pre-LLM when there is no generative LLM available (extractive mode);
+    // when an LLM is present, let it evaluate paraphrases and conversational queries against retrieved chunks + overviews
+    // (and reply NOT_FOUND: when truly absent).
+    if (!retrieval.hasSufficientEvidence && !hasGenerativeLlm) {
       const docList = searchedDocuments
         .slice(0, 6)
         .map((d) => `**${d.title} (v${d.versionNumber})**`)
@@ -420,7 +439,8 @@ export class RagService {
     scopedDocumentIds?: string[] | null;
   }): Promise<PreparedClientRag> {
     const llm = await resolveUserLLM(params.userId, this.repo, this.config);
-    const stage = await this.runRetrievalStage({ ...params, llm });
+    const hasGenerativeLlm = llm.provider !== 'extractive';
+    const stage = await this.runRetrievalStage({ ...params, llm, hasGenerativeLlm });
     if (stage.abstained) {
       return { status: 'abstained', assistantMessage: stage.assistantMessage };
     }
@@ -433,6 +453,7 @@ export class RagService {
         priorMessages: stage.priorMessages,
         activeDocs: stage.activeDocs,
         candidates: stage.retrieval.candidates,
+        isOverviewQuery: stage.retrieval.isOverviewQuery,
       });
 
       this.pendingContexts.set(preparedId, {
@@ -483,6 +504,7 @@ export class RagService {
       priorMessages: stage.priorMessages,
       activeDocs: stage.activeDocs,
       candidates: stage.retrieval.candidates,
+      isOverviewQuery: stage.retrieval.isOverviewQuery,
     });
 
     try {
@@ -587,7 +609,8 @@ export class RagService {
     overrideLlm?: ResolvedLLM;
   }): Promise<AnswerResult> {
     const llm = params.overrideLlm ?? (await resolveUserLLM(params.userId, this.repo, this.config));
-    const stage = await this.runRetrievalStage({ ...params, llm });
+    const hasGenerativeLlm = llm.provider !== 'extractive' && !(llm.provider === 'puter' && !llm.apiKey);
+    const stage = await this.runRetrievalStage({ ...params, llm, hasGenerativeLlm });
     if (stage.abstained) {
       return { assistantMessage: stage.assistantMessage };
     }
@@ -624,6 +647,7 @@ export class RagService {
       priorMessages: stage.priorMessages,
       activeDocs: stage.activeDocs,
       candidates: stage.retrieval.candidates,
+      isOverviewQuery: stage.retrieval.isOverviewQuery,
     });
 
     try {

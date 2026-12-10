@@ -515,6 +515,42 @@ test('end-to-end privacy isolation, versioning, table QA, abstention, and forens
     const g1DocsAfter = await guest1.request<{ documents: Array<{ id: string }> }>('/api/documents');
     assert.equal(g1DocsAfter.data.documents.length, 1);
     assert.equal(g1DocsAfter.data.documents[0].id, g1DocId);
+
+    // 10. Natural conversational & paraphrased questions work seamlessly (not restricted to exact keyword matches)
+    const guestConv = await guest1.request<{ conversation: { id: string } }>('/api/conversations', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    assert.equal(guestConv.status, 201);
+
+    const broadPrep = await guest1.request<{
+      status: string;
+      preparedId: string;
+      messages: Array<{ role: string; content: string }>;
+    }>(`/api/conversations/${guestConv.data.conversation.id}/prepare`, {
+      method: 'POST',
+      body: JSON.stringify({
+        question: 'What is the PDF about and what are the things that have mentioned here?',
+      }),
+    });
+    assert.equal(broadPrep.status, 200);
+    assert.equal(broadPrep.data.status, 'ready_for_client_llm');
+    assert.ok(broadPrep.data.messages.some((m) => m.content.includes('Guest Secret Contract')));
+    assert.ok(broadPrep.data.messages.some((m) => m.content.includes('9,000')));
+
+    const paraphrasePrep = await guest1.request<{
+      status: string;
+      preparedId: string;
+      messages: Array<{ role: string; content: string }>;
+    }>(`/api/conversations/${guestConv.data.conversation.id}/prepare`, {
+      method: 'POST',
+      body: JSON.stringify({
+        question: 'Can I cancel or exit early without paying anything?',
+      }),
+    });
+    assert.equal(paraphrasePrep.status, 200);
+    assert.equal(paraphrasePrep.data.status, 'ready_for_client_llm');
+    assert.ok(paraphrasePrep.data.messages.some((m) => m.content.includes('9,000')));
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     await mockLlm.close();

@@ -185,6 +185,25 @@ export function ChatWorkspace({
                     : 'Answers are strictly grounded in your active latest document versions with clickable source citations. If the documents do not contain the answer, DocVault tells you instead of guessing.'}
                 </p>
 
+                {readyDocs.length > 0 && (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {[
+                      'What is this PDF about and what things are mentioned here?',
+                      'Summarize the main points and key takeaways',
+                      'What tables, numbers, or rules are included?',
+                    ].map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => onSendQuestion(prompt)}
+                        className="rounded-full border border-slate-200 bg-stone-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-amber-400 hover:bg-amber-50/50"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 {providerStatus?.activeProvider === 'extractive' && (
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
                     <span>
